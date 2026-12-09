@@ -1,70 +1,50 @@
-# dbt & Snowflake Data Transformation Project
+# dbt + Snowflake: from raw orders to a tested fact table
 
-## Project Overview
+A dbt Core project on Snowflake that I built during the Ironhack Data Engineering bootcamp. It takes raw customer and order data (100 customers, about 500 orders) and turns it into `fct_orders`, a clean fact table that's ready for reporting.
 
-This project demonstrates an end-to-end data transformation pipeline built using **dbt (Data Build Tool) and Snowflake**. It focuses on transforming raw customer and order data into clean, reliable, and structured datasets that can be used for business analysis and reporting.
+## How the data flows
 
-The project follows dbt best practices by organising SQL transformations into staging, intermediate, and mart layers, while incorporating data quality testing, reusable macros, snapshots, seeds, and incremental models.
+```
+seeds (CSV) ─► raw.customers, raw.orders
+                 │
+                 ▼
+staging (views)          stg_customers, stg_orders      cast types, trim and upper-case statuses
+                 │
+                 ▼
+intermediate (ephemeral) int_order_payments              order amount and net amount (refunds count as 0)
+                 │
+                 ▼
+marts (incremental)      fct_orders                      orders joined with customer details
+```
 
-## Technologies Used
+Run `dbt docs generate && dbt docs serve` to see the full lineage graph.
 
-- **Snowflake:** Cloud data warehouse for storing and processing data.
-- **dbt Core:** Data transformation and modelling.
-- **Python:** Local development environment.
-- **SQL:** Data cleaning, transformation, and business logic.
-- **Jinja:** Reusable SQL logic and dynamic model configuration.
+## What I used and why
 
-## Key Features
+- **Layers:** staging cleans one source at a time, intermediate holds the business logic, and the mart is what analysts query. Each layer has its own materialisation: staging models are views, the intermediate model is ephemeral, and `fct_orders` is a table.
+- **Incremental loading:** `fct_orders` only adds orders it hasn't seen yet, so a rerun doesn't rebuild the whole table.
+- **Macro:** `calculate_order_amount()` keeps the quantity × price logic in one place.
+- **Tests:**
+  - `unique` and `not_null` on keys.
+  - A `relationships` test so every order points to a real customer.
+  - `dbt_utils.accepted_range` on amounts.
+  - A custom SQL test, `assert_positive_order_amounts`, that fails if any net amount is negative.
+- **Snapshot:** `customers_snapshot` keeps a history of customer e-mail changes (check strategy), so an old address isn't lost when it gets updated.
 
-- **Data Loading:** Loaded customer and order CSV files into Snowflake using dbt seeds.
-- **Staging Models:** Cleaned and standardised raw customer and order data.
-- **Intermediate Models:** Calculated order amounts and handled refunded transactions.
-- **Fact Table:** Created a final `fct_orders` model by combining order and customer information.
-- **Data Quality Testing:** Implemented generic tests such as `unique`, `not_null`, and `relationships`, alongside custom SQL tests.
-- **Incremental Models:** Implemented incremental loading to process new orders without rebuilding the entire fact table.
-- **Snapshots:** Configured dbt snapshots to track changes in customer email addresses over time using the check strategy.
-- **Macros and Jinja:** Created a reusable macro to calculate order amounts.
-- **Documentation and Lineage:** Generated dbt documentation and visualised model dependencies using the DAG.
-- **Project Organisation:** Applied separate materialisation strategies for staging, intermediate, and mart models.
+## Run it
 
-## Project Architecture
+1. Install dbt for Snowflake: `pip install dbt-snowflake`
+2. Copy `profiles.example.yml` into `~/.dbt/profiles.yml` and set `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER` and `SNOWFLAKE_PASSWORD` as environment variables.
+3. Then:
 
-The project follows a layered data transformation approach:
+```bash
+dbt deps        # installs dbt_utils
+dbt seed        # loads the CSVs into Snowflake
+dbt run
+dbt test
+dbt snapshot
+```
 
-1. **Raw Data:** Original customer and order CSV files loaded into Snowflake.
-2. **Staging Layer:** Cleans and standardises source data.
-3. **Intermediate Layer:** Applies business logic and calculates order amounts and net amounts after refunds.
-4. **Mart Layer:** Produces the final `fct_orders` table, combining customer and order information.
+## What I'd add next
 
-## Learning Outcomes
-
-Through this project, I gained practical experience in:
-
-- Connecting dbt Core to Snowflake.
-- Building modular and reusable SQL transformations.
-- Managing data dependencies using `source()` and `ref()`.
-- Implementing data quality tests.
-- Working with incremental models and snapshots.
-- Creating reusable SQL macros with Jinja.
-- Generating project documentation and understanding data lineage.
-- Applying foundational analytics engineering practices.
-
-## Final Outcome
-
-Successfully built and tested a dbt transformation pipeline that converts raw customer and order data into analytics-ready datasets in Snowflake.
-
-This project demonstrates foundational skills in **Analytics Engineering, Data Transformation, Data Modelling, and Cloud Data Warehousing**.
-
-### Using the starter project
-
-Try running the following commands:
-- dbt run
-- dbt test
-
-
-### Resources:
-- Learn more about dbt [in the docs](https://docs.getdbt.com/docs/introduction)
-- Check out [Discourse](https://discourse.getdbt.com/) for commonly asked questions and answers
-- Join the [chat](https://community.getdbt.com/) on Slack for live discussions and support
-- Find [dbt events](https://events.getdbt.com) near you
-- Check out [the blog](https://blog.getdbt.com/) for the latest news on dbt's development and best practices
+Use `status_mapping.csv` (already in `seeds/`) to map raw status codes, add a `dim_customers` model, and schedule the run with Airflow.
